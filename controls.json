@@ -1,0 +1,8 @@
+{
+  "required_uid": 10001,
+  "required_gid": 10001,
+  "required_port": "8080/tcp",
+  "required_healthcheck": true,
+  "require_fix_for_block": true,
+  "blocked_severities": ["HIGH", "CRITICAL"]
+}

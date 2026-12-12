@@ -1,0 +1,63 @@
+name: Publish verified container
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run tests
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --require-hashes -r requirements.lock
+          .venv/bin/python -m unittest discover -s tests -v
+      - name: Check the exact image to publish
+        run: bash scripts/container-check.sh secureship:release
+      - name: Push checked image and record its digest
+        id: publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          name="ghcr.io/${GITHUB_REPOSITORY,,}"
+          ref="$name:${GITHUB_SHA}"
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker tag secureship:release "$ref"
+          docker push "$ref"
+          digest=$(docker buildx imagetools inspect "$ref" | awk '$1=="Digest:" && !found {print $2; found=1}')
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          printf 'name=%s\ndigest=%s\n' "$name" "$digest" >> "$GITHUB_OUTPUT"
+          printf '%s@%s\n' "$name" "$digest" | tee evidence/release-digest.txt
+      - name: Attest build provenance
+        if: ${{ !github.event.repository.private || vars.ENABLE_PRIVATE_ATTESTATIONS == 'true' }}
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ steps.publish.outputs.name }}
+          subject-digest: ${{ steps.publish.outputs.digest }}
+          push-to-registry: true
+      - name: Verify the published attestation
+        if: ${{ !github.event.repository.private || vars.ENABLE_PRIVATE_ATTESTATIONS == 'true' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGE: ${{ steps.publish.outputs.name }}
+          DIGEST: ${{ steps.publish.outputs.digest }}
+        run: gh attestation verify "oci://$IMAGE@$DIGEST" -R "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml"
+      - name: Upload release evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-evidence
+          path: evidence/
+          if-no-files-found: ignore
+          retention-days: 7
