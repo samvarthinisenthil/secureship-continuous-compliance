@@ -40,13 +40,26 @@ bash scripts/container-check.sh secureship:local
 
 Look in `evidence/` for the Docker inspect record, raw Trivy scan, policy decisions, CycloneDX software bill of materials (SBOM), and HTTP smoke result. A blocked run uploads whatever evidence was generated before it stopped.
 
-## Show the controls in an interview
+## 90-second interview demo
 
-1. Start on a new branch and change `USER 10001:10001` in the Dockerfile to `USER 0:0`. Open a PR and **do not merge it**. CT-01 should fail. No external service or exploit is needed.
-2. Restore the non-root setting. Open Actions and compare the two runs and their evidence. Unit tests also cover a mismatched scan, an empty scan, and synthetic vulnerability findings.
-3. Configure the `SecureShip compliance gate` job as a [required status check](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/managing-a-branch-protection-rule) for `main` if your repository plan supports it. Without this rule, the status can fail but GitHub will not automatically prevent a merge.
-4. Run **Publish verified container** from `main` once the checks pass. The workflow pushes to GitHub Container Registry using the built-in token and writes the immutable digest to the run artifacts. It does not deploy the image.
-5. [GitHub attestations](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations) run automatically in a public repo. For a supported private repo, set the Actions variable `ENABLE_PRIVATE_ATTESTATIONS=true`; otherwise the private release still records the digest and evidence but does not claim signed provenance.
+1. **0:00–0:20 · What is being enforced?** Point to CT-01 above: the built image must run as UID/GID `10001:10001`. The gate reads Docker's image configuration, not the Dockerfile text.
+2. **0:20–0:50 · Show a clean build.** Open the [passing baseline run](https://github.com/samvarthinisenthil/secureship-continuous-compliance/actions/runs/48940046339). Show the Docker build, scan, SBOM, and HTTP health check. On newer runs, open `candidate.json` in the evidence artifact for the verified image ID and checksums.
+3. **0:50–1:15 · Show a failed check.** Open the [closed demonstration PR](https://github.com/samvarthinisenthil/secureship-continuous-compliance/pull/1) and its [failed run](https://github.com/samvarthinisenthil/secureship-continuous-compliance/actions/runs/48940065343). Changing only the image user to `0:0` made CT-01 fail. The demo was not merged. This baseline demonstrates detection; a required check on `main` is what enforces the result.
+4. **1:15–1:30 · Explain the boundary.** A passing scan is not a guarantee that an image is vulnerability-free. The local report is not signed provenance, and running CI does not publish anything to GHCR.
+
+## Verify a release candidate without publishing
+
+The normal container check now re-evaluates the scan, checks the recorded policy result, and verifies the health result and CycloneDX SBOM. It matches the config in the Docker save archive to the inspected image ID and writes `evidence/candidate.json` with a SHA-256 checksum of the archive and each evidence file. This is an unsigned local check, not a registry digest, a signature, or a verification of provenance.
+
+To retain a fresh archive and recheck it against the evidence from the same build:
+
+```bash
+bash scripts/container-check.sh secureship:local
+docker save secureship:local -o /tmp/secureship-candidate.tar
+python3 -m scripts.verify_candidate --archive /tmp/secureship-candidate.tar
+```
+
+A separate, optional **Publish verified container** workflow can push from `main`, record the immutable GHCR digest, and attest and verify provenance on supported repositories. That workflow is not needed for the demo. The [GitHub branch protection guide](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/managing-a-branch-protection-rule) explains how to require the `SecureShip compliance gate` job on forks.
 
 ## Maintenance
 

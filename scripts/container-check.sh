@@ -3,7 +3,7 @@ set -euo pipefail
 image="${1:-secureship:ci}"
 trivy="aquasec/trivy:0.72.0@sha256:cffe3f5161a47a6823fbd23d985795b3ed72a4c806da4c4df16266c02accdd6f"
 mkdir -p evidence
-rm -f evidence/{image.json,trivy.json,controls.json,sbom.cdx.json,health.json}
+rm -f evidence/{image.json,trivy.json,controls.json,sbom.cdx.json,health.json,candidate.json}
 archive="$(mktemp -d)"
 container=""
 cleanup() {
@@ -30,6 +30,7 @@ address=$(docker port "$container" 8080/tcp)
 for _ in {1..30}; do
   if curl --fail --silent --max-time 2 "http://$address/healthz" > evidence/health.json; then
     python3 -c 'import json; assert json.load(open("evidence/health.json")) == {"status": "ok"}'
+    python3 -m scripts.verify_candidate --archive "$archive/image.tar"
     exit 0
   fi
   sleep 1
