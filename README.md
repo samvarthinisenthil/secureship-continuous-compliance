@@ -49,7 +49,7 @@ Look in `evidence/` for the Docker inspect record, raw Trivy scan, policy decisi
 
 ## Verify a release candidate without publishing
 
-The normal container check now re-evaluates the scan, checks the recorded policy result, and verifies the health result and CycloneDX SBOM. It matches the config in the Docker save archive to the inspected image ID and writes `evidence/candidate.json` with a SHA-256 checksum of the archive and each evidence file. This is an unsigned local check, not a registry digest, a signature, or a verification of provenance.
+The normal container check now re-evaluates the scan, checks the recorded policy result, and verifies the health result and CycloneDX SBOM. It matches the config in the Docker save archive to the inspected image ID, then streams every filesystem layer in manifest order and compares its uncompressed SHA-256 to the config's `rootfs.diff_ids`. Raw tar and gzip-compressed layers are supported. A changed, missing, out-of-order or ambiguous referenced layer is rejected without extracting the image. The report `evidence/candidate.json` includes `verified_layer_diff_ids` (in order), plus SHA-256 checksums of the archive and each evidence file. This is an unsigned local consistency check, not a registry digest, a signature, or a verification of provenance.
 
 To retain a fresh archive and recheck it against the evidence from the same build:
 
